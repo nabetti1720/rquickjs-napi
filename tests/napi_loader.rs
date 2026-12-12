@@ -50,30 +50,27 @@ fn loads_and_runs_napi_addon_in_rquickjs() {
                 promise.into_future::<()>().await
             })
             .await
+            .expect("execute QuickJS pending job")
             .expect("evaluate N-API integration module");
 
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                runtime
-                    .execute_pending_job()
-                    .await
-                    .expect("execute QuickJS pending job");
-                let done = context
-                    .with(|ctx| ctx.eval::<bool, _>("globalThis.napiIntegrationDone"))
-                    .await
-                    .expect("read integration completion state");
-                if done {
-                    break;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            context.async_with(async |ctx| loop {
+                if ctx.eval::<bool, _>("globalThis.napiIntegrationDone")? {
+                    return Ok::<(), rquickjs::Error>(());
                 }
                 tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
+            }),
+        )
         .await
-        .expect("N-API integration test timed out");
+        .expect("N-API integration test timed out")
+        .expect("execute QuickJS pending job")
+        .expect("read integration completion state");
 
         tokio::time::timeout(Duration::from_secs(10), runtime.idle())
             .await
-            .expect("QuickJS runtime did not become idle");
+            .expect("QuickJS runtime did not become idle")
+            .expect("execute QuickJS pending job");
         let finalize_count = context
             .with(|ctx| ctx.eval::<i32, _>("globalThis.napiIntegrationAddon.tsfnFinalizeCount()"))
             .await
